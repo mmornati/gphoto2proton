@@ -10,8 +10,8 @@
 # Members are matched by filename basename (extension-insensitive), so photos
 # converted during import (e.g. NEF -> JPG by --convert-raw) still align.
 #
-# Authentication: same as gphoto2proton-import.sh — uses the `pass` secret
-# store via PROTON_DRIVE_CREDENTIALS_STORE=pass. Run `proton-drive auth login`
+# Authentication: same as gphoto2proton-import.sh — reuses the CLI
+# session (see PROTON_DRIVE_CREDENTIALS_STORE). Run `proton-drive auth login`
 # if the session is lost.
 #
 # Platform: Linux. Must run where import logs and `proton-drive` CLI reside.
@@ -50,7 +50,16 @@ shopt -s nullglob
 CLI="${CLI:-proton-drive}"
 LOG_DIR="${LOG_DIR:-$HOME/gphoto2proton/logs}"
 STATE_DIR="${STATE_DIR:-$HOME/gphoto2proton/state}"
-export PROTON_DRIVE_CREDENTIALS_STORE="${PROTON_DRIVE_CREDENTIALS_STORE:-pass}"
+# Credential store: honor the environment; otherwise use `pass` when it already
+# holds a proton-drive session, else the CLI's own default (`keychain`).
+if [[ -z "${PROTON_DRIVE_CREDENTIALS_STORE:-}" ]]; then
+  if [[ -f "${PASSWORD_STORE_DIR:-$HOME/.password-store}/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]]; then
+    PROTON_DRIVE_CREDENTIALS_STORE=pass
+  else
+    PROTON_DRIVE_CREDENTIALS_STORE=keychain
+  fi
+fi
+export PROTON_DRIVE_CREDENTIALS_STORE
 
 MODE_MISSING=0
 MODE_VERBOSE=0
@@ -137,7 +146,7 @@ if [[ -n "$CACHED_RUN" ]]; then
   for aj in "$CACHE_DIR"/*/albums-existing.json; do
     [[ -f "$aj" ]] || continue
     parsed=$(jq -c '[.[] | {uid, name: .name.value}]' "$aj" 2>/dev/null) || continue
-    PROTON_JSON=$(jq -n --argjson a "$PROTON_JSON" --argjson b "$parsed" '$a + $b')
+    PROTON_JSON=$(jq -n --slurpfile a <(printf '%s' "$PROTON_JSON") --slurpfile b <(printf '%s' "$parsed") '$a[0] + $b[0]')
   done
   for pj in "$STATE_DIR"/progress/*.json; do
     [[ -f "$pj" ]] || continue
@@ -271,10 +280,10 @@ check_album() {
   akey_lookup=$(jq '[.[] | select(.name.value != null) | .name.value] | unique | map({key: (split("/") | last | sub("\\.[^.]*$";"") | ascii_downcase), value: .}) | group_by(.key) | map(.[0]) | from_entries' <<< "$actual" 2>/dev/null || echo "{}")
 
   local miss_json extra_json miss_cnt=0 extra_cnt=0
-  miss_json=$(jq -cn --argjson e "$e_keys" --argjson a "$a_keys" \
-    '[$e[] | select(. as $x | $a | index($x) | not) | {key: .}]' 2>/dev/null || echo "[]")
-  extra_json=$(jq -cn --argjson a "$a_keys" --argjson e "$e_keys" \
-    '[$a[] | select(. as $x | $e | index($x) | not) | {key: .}]' 2>/dev/null || echo "[]")
+  miss_json=$(jq -cn --slurpfile e <(printf '%s' "$e_keys") --slurpfile a <(printf '%s' "$a_keys") \
+    '[($e[0] - $a[0])[] | {key: .}]' 2>/dev/null || echo "[]")
+  extra_json=$(jq -cn --slurpfile a <(printf '%s' "$a_keys") --slurpfile e <(printf '%s' "$e_keys") \
+    '[($a[0] - $e[0])[] | {key: .}]' 2>/dev/null || echo "[]")
   miss_cnt=$(jq 'length' <<< "$miss_json" 2>/dev/null)
   extra_cnt=$(jq 'length' <<< "$extra_json" 2>/dev/null)
 
@@ -286,14 +295,14 @@ check_album() {
   # ---- resolve filenames ----------------------------------------------------
   local miss_files="[]"
   if (( miss_cnt > 0 )); then
-    miss_files=$(jq -n --argjson m "$miss_json" --argjson l "$key_lookup" \
-      '[$m[] | {key: .key, filename: ($l[.key] // "unknown")}]' 2>/dev/null || echo "[]")
+    miss_files=$(jq -n --slurpfile m <(printf '%s' "$miss_json") --slurpfile l <(printf '%s' "$key_lookup") \
+      '[$m[0][] | {key: .key, filename: ($l[0][.key] // "unknown")}]' 2>/dev/null || echo "[]")
   fi
 
   local extra_files="[]"
   if (( extra_cnt > 0 )); then
-    extra_files=$(jq -n --argjson x "$extra_json" --argjson l "$akey_lookup" \
-      '[$x[] | {key: .key, filename: ($l[.key] // "unknown")}]' 2>/dev/null || echo "[]")
+    extra_files=$(jq -n --slurpfile x <(printf '%s' "$extra_json") --slurpfile l <(printf '%s' "$akey_lookup") \
+      '[$x[0][] | {key: .key, filename: ($l[0][.key] // "unknown")}]' 2>/dev/null || echo "[]")
   fi
 
   # ---- JSON output ----------------------------------------------------------
@@ -346,20 +355,20 @@ for n in "${ALL_NAMES[@]}"; do check_album "$n"; done
 # ---- emit JSON --------------------------------------------------------------
 if (( MODE_JSON )); then
   JSON_RESULTS+="]"
-  jq -n --argjson r "$JSON_RESULTS" \
+  jq -n --slurpfile r <(printf '%s' "$JSON_RESULTS") \
     --argjson tc "$TAKEOUT_COUNT" \
     --argjson pc "$PROTON_COUNT" \
     '{
       summary: {
         takeout_albums: $tc,
         proton_albums: $pc,
-        ok:       ([$r[] | select(.status == "ok")] | length),
-        mismatched: ([$r[] | select(.status == "mismatch")] | length),
-        missing_on_proton: ([$r[] | select(.status == "missing_on_proton")] | length),
-        total_missing_members: ([$r[] | .missing] | add // 0),
-        total_extra_members:   ([$r[] | .extra]   | add // 0)
+        ok:       ([$r[0][] | select(.status == "ok")] | length),
+        mismatched: ([$r[0][] | select(.status == "mismatch")] | length),
+        missing_on_proton: ([$r[0][] | select(.status == "missing_on_proton")] | length),
+        total_missing_members: ([$r[0][] | .missing] | add // 0),
+        total_extra_members:   ([$r[0][] | .extra]   | add // 0)
       },
-      albums: $r
+      albums: $r[0]
     }' 2>/dev/null || echo "$JSON_RESULTS"
   exit 0
 fi

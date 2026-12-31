@@ -13,8 +13,8 @@
 # filename-based fallback for members without a SHA-1. This is the same
 # resolution strategy used by gphoto2proton-import.sh.
 #
-# Authentication: same as gphoto2proton-import.sh — uses the `pass` secret
-# store via PROTON_DRIVE_CREDENTIALS_STORE=pass. Run `proton-drive auth login`
+# Authentication: same as gphoto2proton-import.sh — reuses the CLI
+# session (see PROTON_DRIVE_CREDENTIALS_STORE). Run `proton-drive auth login`
 # if the session is lost.
 #
 # Platform: Linux. Must run where import logs and `proton-drive` CLI reside.
@@ -50,7 +50,16 @@ CLI="${CLI:-proton-drive}"
 LOG_DIR="${LOG_DIR:-$HOME/gphoto2proton/logs}"
 STATE_DIR="${STATE_DIR:-$HOME/gphoto2proton/state}"
 CHUNK_SIZE="${CHUNK_SIZE:-200}"
-export PROTON_DRIVE_CREDENTIALS_STORE="${PROTON_DRIVE_CREDENTIALS_STORE:-pass}"
+# Credential store: honor the environment; otherwise use `pass` when it already
+# holds a proton-drive session, else the CLI's own default (`keychain`).
+if [[ -z "${PROTON_DRIVE_CREDENTIALS_STORE:-}" ]]; then
+  if [[ -f "${PASSWORD_STORE_DIR:-$HOME/.password-store}/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]]; then
+    PROTON_DRIVE_CREDENTIALS_STORE=pass
+  else
+    PROTON_DRIVE_CREDENTIALS_STORE=keychain
+  fi
+fi
+export PROTON_DRIVE_CREDENTIALS_STORE
 
 err() { echo "ERROR: $*" >&2; }
 warn() { echo "WARN: $*" >&2; }
@@ -401,7 +410,7 @@ main() {
 
   if (( MODE_JSON )); then
     jq -n \
-      --argjson r "$JSON_RESULTS" \
+      --slurpfile r <(printf '%s' "$JSON_RESULTS") \
       --argjson tc "$TAKEOUT_COUNT" \
       --argjson pc "$PROTON_COUNT" \
       --argjson tp "${#ALL_NAMES[@]}" \
@@ -423,7 +432,7 @@ main() {
           photos_added: $added,
           dry_run: ($dry == "1")
         },
-        albums: $r
+        albums: $r[0]
       }'
   else
     echo ""

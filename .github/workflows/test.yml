@@ -28,3 +28,12 @@ jobs:
           file: coverage.out
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run bash script tests
+        run: bash scripts/tests/run-tests.sh

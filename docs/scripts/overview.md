@@ -36,7 +36,7 @@ flowchart TD
 | **RAW support** (NEF/CR2/ARW) | ❌ Not handled | ✅ Converted to JPEG (`--convert-raw`) |
 | **Disk** | Streaming — no extraction | Extracts one archive at a time (≈ 2× archive size) |
 | **Platform** | macOS, Linux, Windows | Linux (where `proton-drive` CLI runs) |
-| **Auth** | Proton API (password / 2FA or session import) | `proton-drive auth login` session in `pass` |
+| **Auth** | Proton API (password / 2FA or session import) | `proton-drive auth login` session (`keychain` or `pass`) |
 | **Best for** | Local / laptop use, low disk footprint | Server-based bulk import into Proton Photos |
 
 ### Choose the **Go binary** if...
@@ -79,7 +79,7 @@ flowchart TD
 | [`reorder-albums.sh`](album-reorder.md) | Reorder the Proton web UI album grid chronologically by bumping each album's `lastActivityTime` in file order. |
 
 Both scripts talk to the **official `proton-drive` CLI** and reuse its
-authenticated session from the `pass` secret store — no Proton API
+authenticated session from its secret store (`keychain` or `pass`) — no Proton API
 credentials needed.
 
 ---

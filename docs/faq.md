@@ -74,6 +74,15 @@ or extracted files.
 
 ---
 
+### Are duplicate photos uploaded twice?
+
+Not by the bash import script. A Takeout export usually contains the same photo
+several times (once in its year folder, once per album), but identical files
+are uploaded once and then added to every album they belong to. The space used
+on Proton can therefore be much smaller than the size of your archives.
+
+---
+
 ### Does this work with Proton Free plan?
 
 It depends on your storage quota. Proton Free offers 1 GB of storage —

@@ -37,7 +37,7 @@ comparison and decision guide:
 | **RAW (NEF/CR2/ARW)** | ❌ Not handled | ✅ Converted to JPEG (`--convert-raw`) |
 | **Disk** | Streaming — no extraction | Extracts one archive at a time (≈ 2× archive size) |
 | **Platform** | macOS, Linux, Windows | Linux (where `proton-drive` CLI runs) |
-| **Auth** | Proton API (password / 2FA or session import) | `proton-drive auth login` session in `pass` |
+| **Auth** | Proton API (password / 2FA or session import) | `proton-drive auth login` session (`keychain` or `pass`) |
 
 ---
 
@@ -49,7 +49,7 @@ comparison and decision guide:
 | 📸 | **EXIF metadata** | ✅ Restored via `exiftool` | ✅ Read natively by CLI |
 | 🖼️ | **Proton Photos albums** | ✅ Legacy API | ✅ Native photos‑volume |
 | 🔁 | **Resume safety** | ✅ SQLite state | ✅ Step‑aware progress files (`--resume`) |
-| 🔒 | **Headless auth** | ✅ Proton API credentials | ✅ `pass` session reuse |
+| 🔒 | **Headless auth** | ✅ Proton API credentials | ✅ CLI session reuse (`pass`) |
 | 💻 | **Multi‑platform** | macOS, Linux, Windows | Linux |
 | 🖼️ | **RAW conversion** | ❌ Not handled | ✅ `--convert-raw` + `--reprocess-recovery` |
 | 🛠️ | **Fix capture dates** | ❌ | ✅ `fix-photo-date.sh` companion script |
@@ -123,7 +123,7 @@ server with the CLI installed and authenticated.
 scp scripts/gphoto2proton-import.sh scripts/fix-photo-date.sh your-server:~/gphoto2proton/
 
 # Authenticate the CLI once, then run against all archives in a directory
-proton-drive auth login   # store: pass
+proton-drive auth login
 TAKEOUT_DIR=/media/12tb/photos ~/gphoto2proton/gphoto2proton-import.sh
 ```
 

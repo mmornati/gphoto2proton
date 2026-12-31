@@ -34,7 +34,7 @@
 # Environment:
 #   CLI                 proton-drive
 #   LOG_DIR             $HOME/gphoto2proton/logs
-#   PROTON_DRIVE_CREDENTIALS_STORE   pass
+#   PROTON_DRIVE_CREDENTIALS_STORE   auto (pass if it holds a session, else keychain)
 #
 # Examples:
 #   ./detect-album-conflicts.sh                              # Scan all albums
@@ -49,7 +49,16 @@ set -euo pipefail
 
 CLI="${CLI:-proton-drive}"
 LOG_DIR="${LOG_DIR:-$HOME/gphoto2proton/logs}"
-export PROTON_DRIVE_CREDENTIALS_STORE="${PROTON_DRIVE_CREDENTIALS_STORE:-pass}"
+# Credential store: honor the environment; otherwise use `pass` when it already
+# holds a proton-drive session, else the CLI's own default (`keychain`).
+if [[ -z "${PROTON_DRIVE_CREDENTIALS_STORE:-}" ]]; then
+  if [[ -f "${PASSWORD_STORE_DIR:-$HOME/.password-store}/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]]; then
+    PROTON_DRIVE_CREDENTIALS_STORE=pass
+  else
+    PROTON_DRIVE_CREDENTIALS_STORE=keychain
+  fi
+fi
+export PROTON_DRIVE_CREDENTIALS_STORE
 
 MODE_VERBOSE=0
 MODE_SUMMARY=0
@@ -385,7 +394,7 @@ main() {
       ha_json=$(printf '%s\n' "${ha_temp[@]}" | jq -R . | jq -s . 2>/dev/null || echo "[]")
     fi
     jq -n \
-      --argjson albums "$json_array" \
+      --slurpfile albums <(printf '%s' "$json_array") \
       --argjson total_albums "$total_albums" \
       --argjson total_photos "$total_photos" \
       --argjson total_conflicts "$total_conflicts" \
@@ -399,7 +408,7 @@ main() {
           total_missing_capture: $total_missing_capture,
           high_conflict_albums: $high_conflict
         },
-        albums: $albums
+        albums: $albums[0]
       }'
     return 0
   fi

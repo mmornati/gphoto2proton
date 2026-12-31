@@ -231,6 +231,7 @@ t2_resume_skips_steps() {
   before_create=$(mock_count '^album create')
   before_add=$(mock_count '^album add-photo')
 
+  sleep 1  # run directories are named by second; a resume must not share the first one's
   run_import_ok --force --resume --keep-work --archive test-a.tgz
 
   local art progress log
@@ -337,12 +338,100 @@ t5_force_resets() {
 }
 
 # ---------------------------------------------------------------------------
+# Scenario 6 (issue #37): an album whose member list exceeds the 128 KiB
+# per-argument limit of Linux (not reproducible on macOS, which has no such
+# limit). Long filenames reach it with few photos.
+# ---------------------------------------------------------------------------
+t6_large_album() {
+  echo "== t6: album member list larger than 128 KiB"
+  new_root
+  setup_shims
+  local dir="$ROOT/fixtures/c/Takeout/Google Photos/Big" i long
+  long=$(printf 'x%.0s' {1..200})
+  mkdir -p "$dir" "$ROOT/fixtures/c/Takeout/Google Photos/Small"
+  for (( i = 0; i < 600; i++ )); do printf 'big %d\n' "$i" > "$dir/$long-$i.jpg"; done
+  printf 'small\n' > "$ROOT/fixtures/c/Takeout/Google Photos/Small/s.jpg"
+  make_tgz "$ROOT/fixtures/c" "$ROOT/takeout/big.tgz"
+  run_import_ok --archive big.tgz
+
+  local art
+  art="$(newest_artifacts)/big.tgz"
+  assert_eq "albums and member counts" \
+    "$(jq -r '[.[] | "\(.name)=\(.members | length)"] | join(",")' "$art/albums-takeout.json")" "Big=600,Small=1"
+  assert_eq "album_failures = 0" "$(jq -r '.album_failures' "$art/summary.json")" "0"
+  assert_not_grep "no argument-size error" "$ROOT/run.out" "Argument list too long"
+}
+
+# ---------------------------------------------------------------------------
+# Scenario 7 (issue #36): localized Takeout folder names.
+# ---------------------------------------------------------------------------
+# $1 = Google Photos folder name, $2 = year folder name
+make_localized_archive() {
+  local gp="$ROOT/fixtures/l/Takeout/$1"
+  mkdir -p "$gp/$2" "$gp/Viagem 2024"
+  printf 'photo y\n' > "$gp/$2/y.jpg"
+  printf 'photo v\n' > "$gp/Viagem 2024/v.jpg"
+  make_tgz "$ROOT/fixtures/l/Takeout" "$ROOT/takeout/local.tgz"
+}
+
+t7_localized_folders() {
+  local pair art
+  for pair in "Google Fotos|Fotos de 2024" "Google Fotos|Fotos von 2024" \
+              "Google Foto|Foto del 2024" "Google Photos|Photos de 2024"; do
+    echo "== t7: localized folders ($pair)"
+    new_root
+    setup_shims
+    make_localized_archive "${pair%|*}" "${pair#*|}"
+    run_import_ok --archive local.tgz
+    art="$(newest_artifacts)/local.tgz"
+    assert_eq "both photos imported" "$(jq -r '.expected_media' "$art/summary.json")" "2"
+    assert_eq "year folder is not an album" "$(jq -r '[.[].name] | join(",")' "$art/albums-takeout.json")" "Viagem 2024"
+  done
+
+  echo "== t7: unknown language needs GOOGLE_PHOTOS_DIR / YEAR_FOLDER_REGEX"
+  new_root
+  setup_shims
+  make_localized_archive "Zdjecia Google" "Zdjecia z 2024"
+  run_import_fail --archive local.tgz
+  assert_grep "error lists the folder found" "$ROOT/run.out" "folders in the archive:.*Zdjecia Google"
+  assert_grep "error names the variable" "$ROOT/run.out" "set GOOGLE_PHOTOS_DIR"
+  GOOGLE_PHOTOS_DIR="Zdjecia Google" YEAR_FOLDER_REGEX="^Zdjecia z [0-9]{4}$" run_import_ok --archive local.tgz
+  art="$(newest_artifacts)/local.tgz"
+  assert_eq "only the real album" "$(jq -r '[.[].name] | join(",")' "$art/albums-takeout.json")" "Viagem 2024"
+}
+
+# ---------------------------------------------------------------------------
+# Scenario 8 (issue #35): credential store selection.
+# ---------------------------------------------------------------------------
+t8_credential_store() {
+  echo "== t8: credential store selection"
+  new_root
+  setup_shims
+  make_fixture_a "$ROOT/fixtures/a"
+  make_tgz "$ROOT/fixtures/a" "$ROOT/takeout/test-a.tgz"
+  local entry="$ROOT/pw/ch.proton.drive/drive-sdk-cli/auth-session.gpg"
+  export PASSWORD_STORE_DIR="$ROOT/pw"
+
+  ( unset PROTON_DRIVE_CREDENTIALS_STORE; run_import --check )
+  assert_grep "no pass session -> keychain" "$ROOT/run.out" "credentials_store=keychain"
+  mkdir -p "$(dirname "$entry")" && touch "$entry"
+  ( unset PROTON_DRIVE_CREDENTIALS_STORE; run_import --check )
+  assert_grep "existing pass session -> pass" "$ROOT/run.out" "credentials_store=pass"
+  PROTON_DRIVE_CREDENTIALS_STORE=keychain run_import --check
+  assert_grep "environment wins" "$ROOT/run.out" "credentials_store=keychain"
+  unset PASSWORD_STORE_DIR
+}
+
+# ---------------------------------------------------------------------------
 
 t1_full_import
 t2_resume_skips_steps
 t3_mid_album_failure
 t4_old_format
 t5_force_resets
+t6_large_album
+t7_localized_folders
+t8_credential_store
 
 echo
 echo "== results: $((TESTS_RUN - TESTS_FAIL))/$TESTS_RUN passed"
