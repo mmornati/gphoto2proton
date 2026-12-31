@@ -53,9 +53,11 @@ gphoto2proton-import.sh [options]
 | `WORK_DIR` | `$HOME/gphoto2proton/work` | Temporary extraction directory (fast SSD recommended) |
 | `LOG_DIR` | `$HOME/gphoto2proton/logs` | Run logs and per-archive artifacts |
 | `STATE_DIR` | `$HOME/gphoto2proton/state` | Done-markers, lock file, progress files, `recovery.tsv` |
-| `PROTON_DRIVE_CREDENTIALS_STORE` | `pass` | Secret store for the `proton-drive` CLI session |
+| `PROTON_DRIVE_CREDENTIALS_STORE` | auto | Secret store for the `proton-drive` CLI session: `pass` if it already holds one, else `keychain` (the CLI default) |
 | `CHUNK_SIZE` | `200` | Photos per album `add-photo` batch |
 | `CLI` | `proton-drive` | Path to the `proton-drive` binary |
+| `GOOGLE_PHOTOS_DIR` | auto | Name of the Google Photos folder inside the archive. `Google Photos` and `Google Foto*` (`Google Fotos`, `Google Foto`, …) are detected; set it for other languages |
+| `YEAR_FOLDER_REGEX` | auto | Extended regex for the auto-generated year folders (`Photos from 2024`, `Fotos de 2024`, …), which are never turned into albums. Set it if yours are named differently |
 
 ---
 
@@ -283,7 +285,7 @@ Album members come from the physical files in `Albums/<name>/`, with an
 ### Old-format takeout (no `Albums/` folder)
 Since [#25](https://github.com/mmornati/gphoto2proton/pull/25), **each
 immediate subfolder of `Google Photos/` is treated as an album**, skipping junk
-dirs and `Photos from *` auto-groupings. Loose files at the root stay
+dirs and `Photos from *` auto-groupings (and localized equivalents, see `YEAR_FOLDER_REGEX`). Loose files at the root stay
 non-album photos (still uploaded via the manifest).
 
 ### Limits & rules

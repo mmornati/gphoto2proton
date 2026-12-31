@@ -31,7 +31,7 @@
 #
 # Environment:
 #   CLI                 proton-drive
-#   PROTON_DRIVE_CREDENTIALS_STORE   pass
+#   PROTON_DRIVE_CREDENTIALS_STORE   auto (pass if it holds a session, else keychain)
 #
 # Examples:
 #   ./generate-album-order.sh --cache-dir photo-cache --output album-order.tsv
@@ -40,7 +40,16 @@
 set -euo pipefail
 
 CLI="${CLI:-proton-drive}"
-export PROTON_DRIVE_CREDENTIALS_STORE="${PROTON_DRIVE_CREDENTIALS_STORE:-pass}"
+# Credential store: honor the environment; otherwise use `pass` when it already
+# holds a proton-drive session, else the CLI's own default (`keychain`).
+if [[ -z "${PROTON_DRIVE_CREDENTIALS_STORE:-}" ]]; then
+  if [[ -f "${PASSWORD_STORE_DIR:-$HOME/.password-store}/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]]; then
+    PROTON_DRIVE_CREDENTIALS_STORE=pass
+  else
+    PROTON_DRIVE_CREDENTIALS_STORE=keychain
+  fi
+fi
+export PROTON_DRIVE_CREDENTIALS_STORE
 
 CACHE_DIR=""
 OUTPUT_FILE=""

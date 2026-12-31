@@ -26,7 +26,7 @@ with streaming, EXIF restoration, album recreation, resume safety, and RAW
 | **RAW (NEF/CR2/ARW)** | Not handled | ✅ Converted to JPEG |
 | **Disk** | Streaming, no extraction | Extracts one archive at a time |
 | **Platform** | macOS, Linux, Windows | Linux |
-| **Auth** | Proton API credentials | `proton-drive` session in `pass` |
+| **Auth** | Proton API credentials | `proton-drive` session (`keychain` or `pass`) |
 | **More** | [Go Quick Start](quickstart.md) · [Commands](commands.md) | [Scripts Overview](scripts/overview.md) · [Scripts Quick Start](scripts/quickstart.md) · [Import Reference](scripts/import.md) |
 
 !!! tip "Not sure?"

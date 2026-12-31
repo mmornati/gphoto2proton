@@ -40,7 +40,7 @@ detect-album-conflicts.sh [options]
 |---|---|---|
 | `CLI` | `proton-drive` | Path to the `proton-drive` binary |
 | `LOG_DIR` | `$HOME/gphoto2proton/logs` | Run logs directory |
-| `PROTON_DRIVE_CREDENTIALS_STORE` | `pass` | Secret store for the `proton-drive` CLI session |
+| `PROTON_DRIVE_CREDENTIALS_STORE` | auto | Secret store for the `proton-drive` CLI session: `pass` if it already holds one, else `keychain` (the CLI default) |
 
 ---
 

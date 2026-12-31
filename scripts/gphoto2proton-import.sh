@@ -7,9 +7,10 @@
 # at a time: extract -> manifest -> upload -> verify -> recreate albums ->
 # validate -> cleanup. The original .tgz archives are always kept.
 #
-# Authentication: the CLI reads its session from the `pass` secret store, so
-# this script exports PROTON_DRIVE_CREDENTIALS_STORE=pass by default (override
-# with the environment). If the session is lost, run `proton-drive auth login`.
+# Authentication: the CLI reads its session from a secret store. This script uses
+# `pass` when it holds a session, else the CLI default `keychain` (override with
+# PROTON_DRIVE_CREDENTIALS_STORE). If the session is lost, run
+# `proton-drive auth login`.
 #
 # EXIF: nothing to do — the CLI reads the capture time directly from each
 # file's EXIF on upload (verified against iPhone HEIC files).
@@ -28,8 +29,10 @@
 #   WORK_DIR                       $HOME/gphoto2proton/work
 #   LOG_DIR                        $HOME/gphoto2proton/logs
 #   STATE_DIR                      $HOME/gphoto2proton/state
-#   PROTON_DRIVE_CREDENTIALS_STORE pass
+#   PROTON_DRIVE_CREDENTIALS_STORE auto (pass if it holds a session, else keychain)
 #   CHUNK_SIZE                     200
+#   GOOGLE_PHOTOS_DIR              auto ("Google Photos", "Google Fotos", ...)
+#   YEAR_FOLDER_REGEX              auto-generated year folders, never albums
 #
 set -euo pipefail
 
@@ -39,7 +42,20 @@ WORK_DIR="${WORK_DIR:-$HOME/gphoto2proton/work}"
 LOG_DIR="${LOG_DIR:-$HOME/gphoto2proton/logs}"
 STATE_DIR="${STATE_DIR:-$HOME/gphoto2proton/state}"
 CHUNK_SIZE="${CHUNK_SIZE:-200}"
-export PROTON_DRIVE_CREDENTIALS_STORE="${PROTON_DRIVE_CREDENTIALS_STORE:-pass}"
+# Takeout localizes folder names to the Google account language.
+GOOGLE_PHOTOS_DIR="${GOOGLE_PHOTOS_DIR:-}"
+DEFAULT_YEAR_FOLDER_REGEX="^(Photos?|Fotos?|Foto.{1,3}s) (from|de|del|da|dal|di|von|aus|van|uit) [0-9]{4}$"
+YEAR_FOLDER_REGEX="${YEAR_FOLDER_REGEX:-$DEFAULT_YEAR_FOLDER_REGEX}"
+# Credential store: honor the environment; otherwise use `pass` when it already
+# holds a proton-drive session, else the CLI's own default (`keychain`).
+if [[ -z "${PROTON_DRIVE_CREDENTIALS_STORE:-}" ]]; then
+  if [[ -f "${PASSWORD_STORE_DIR:-$HOME/.password-store}/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]]; then
+    PROTON_DRIVE_CREDENTIALS_STORE=pass
+  else
+    PROTON_DRIVE_CREDENTIALS_STORE=keychain
+  fi
+fi
+export PROTON_DRIVE_CREDENTIALS_STORE
 
 RUN_TS=""
 RUN_LOG=""
@@ -336,7 +352,8 @@ preflight() {
   done
 
   if ! "$CLI" album list --json >/dev/null 2>"$LOG_DIR/auth-probe.err"; then
-    err "proton-drive is not authenticated. Run: $CLI auth login  (store: $PROTON_DRIVE_CREDENTIALS_STORE)"
+    err "proton-drive is not authenticated (store: $PROTON_DRIVE_CREDENTIALS_STORE). Run: PROTON_DRIVE_CREDENTIALS_STORE=$PROTON_DRIVE_CREDENTIALS_STORE $CLI auth login"
+    err "if your session is in another store, set PROTON_DRIVE_CREDENTIALS_STORE (pass or keychain)"
     return 1
   fi
   log "authentication OK (store: $PROTON_DRIVE_CREDENTIALS_STORE)"
@@ -367,7 +384,7 @@ check_mode() {
   if "$CLI" album list --json >/dev/null 2>&1; then
     log "  authenticated (PROTON_DRIVE_CREDENTIALS_STORE=$PROTON_DRIVE_CREDENTIALS_STORE)"
   else
-    err "  not authenticated — run: $CLI auth login"
+    err "  not authenticated — run: PROTON_DRIVE_CREDENTIALS_STORE=$PROTON_DRIVE_CREDENTIALS_STORE $CLI auth login"
     return 1
   fi
   log "== Archives in $TAKEOUT_DIR =="
@@ -457,12 +474,25 @@ build_recovery_manifest() {
 # Albums: JSON array of {name, members:[{filename,size,sha1}]}
 # Primary source: physical files in Albums/<name>/. Fallback: album.json.
 # ---------------------------------------------------------------------------
+# Print the Google Photos directory of an extracted archive (empty if none).
+find_google_photos_dir() {
+  local root="$1"
+  [[ -d "$root" ]] || return 0
+  if [[ -n "$GOOGLE_PHOTOS_DIR" ]]; then
+    find "$root" -type d -name "$GOOGLE_PHOTOS_DIR" -print -quit
+  else
+    # English/French "Google Photos", Portuguese/Spanish/German "Google Fotos",
+    # Italian "Google Foto", Dutch "Google Foto's", ...
+    find "$root" -type d \( -name "Google Photos" -o -name "Google Foto*" \) -print -quit
+  fi
+}
+
 # Scan the immediate subdirectories of $root as albums (members from physical
 # media files, with an album.json fallback for empty dirs).
 _discover_albums_from_dir() {
   local root="$1" out="$2"
   local tmp="$WORK_DIR/.album_tsv.$$"
-  local first=1 album_dir name tsv f sha size members_json aj
+  local first=1 album_dir name tsv f sha size members_json album_json aj
   {
     echo '['
     for album_dir in "$root"/*/; do
@@ -472,6 +502,7 @@ _discover_albums_from_dir() {
         "Albums") continue ;;                  # never treat the Albums folder itself as an album
         "Photos from "*) continue ;;           # auto groupings, not albums
       esac
+      [[ "$name" =~ $YEAR_FOLDER_REGEX ]] && continue   # same, localized
       tsv="$tmp"
       : > "$tsv"
       while IFS= read -r -d '' f; do
@@ -496,8 +527,11 @@ _discover_albums_from_dir() {
         fi
       fi
 
+      # Members go through stdin: a single argument is limited to 128 KiB on
+      # Linux, which an album of ~1000+ photos exceeds.
+      album_json=$(jq --arg name "$name" '{ name: $name, members: . }' <<<"$members_json") || return 1
       if (( first == 0 )); then echo ','; fi
-      jq -n --arg name "$name" --argjson members "$members_json" '{ name: $name, members: $members }'
+      printf '%s\n' "$album_json"
       first=0
     done
     echo ']'
@@ -513,7 +547,7 @@ discover_albums() {
   local albums_root="$gp_dir/Albums"
   if [[ -d "$albums_root" ]]; then
     _discover_albums_from_dir "$albums_root" "$out"
-    return 0
+    return
   fi
 
   # Old-format takeouts have no Albums/ folder: albums are the immediate
@@ -528,7 +562,7 @@ discover_albums() {
   if (( has_subdirs )); then
     log "no Albums/ folder — treating Google Photos/ subfolders as albums (old takeout format)"
     _discover_albums_from_dir "$gp_dir" "$out"
-    return 0
+    return
   fi
   return 0
 }
@@ -769,8 +803,10 @@ validate_albums() {
     e=$(jq 'length' <<<"$expected_shas")
     a=$(jq 'length' <<<"$actual_shas")
     local missing_elem
-    missing_elem=$(jq -n --argjson exp "$expected_shas" --argjson act "$actual_shas" \
-      '[ $exp[] | select(. as $x | $act | index($x) | not) ] | length')
+    # Both lists via stdin, not arguments (128 KiB per-argument limit on Linux).
+    if ! missing_elem=$(printf '%s\n%s\n' "$expected_shas" "$actual_shas" | jq -s '(.[0] - .[1]) | length'); then
+      err "album \"$takeout_name\": membership comparison failed"; a_fail=$((a_fail + 1)); continue
+    fi
     if (( missing_elem > 0 )); then
       err "album \"$takeout_name\": $missing_elem/$e expected members not in album"
       a_fail=$((a_fail + 1))
@@ -811,7 +847,7 @@ run_archive() {
   log "==== $base ($index/$total) ===="
 
   extract_dir="$WORK_DIR/$base"
-  gp_dir=$(find "$extract_dir" -type d -name "Google Photos" 2>/dev/null | head -1)
+  gp_dir=$(find_google_photos_dir "$extract_dir")
   if [[ -d "$extract_dir" ]] && [[ -n "$gp_dir" ]]; then
     log "extraction exists, resuming ..."
   else
@@ -822,7 +858,7 @@ run_archive() {
       err "tar extraction failed (see $artifacts/tar.out)"; rm -rf "$extract_dir"; return 1
     fi
 
-    gp_dir=$(find "$extract_dir" -type d -name "Google Photos" | head -1)
+    gp_dir=$(find_google_photos_dir "$extract_dir")
     if [[ -z "$gp_dir" ]]; then
       local any_media
       any_media=$(find "$extract_dir" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.cr2' -o -iname '*.nef' -o -iname '*.arw' \) -print0 2>/dev/null | xargs -0 -I {} echo 1 | head -c 1)
@@ -834,6 +870,8 @@ run_archive() {
         return 0
       else
         err "no 'Google Photos' directory found in $base (but other files exist — unexpected structure)"
+        err "folders in the archive: $(find "$extract_dir" -mindepth 1 -maxdepth 2 -type d -exec basename {} \; | sort -u | paste -sd '|' -)"
+        err "if one of them is your localized Google Photos folder, set GOOGLE_PHOTOS_DIR to its name"
         rm -rf "$extract_dir"
         return 1
       fi
@@ -1115,7 +1153,9 @@ run_archive() {
 
   # Albums.
   local albums_json="$artifacts/albums-takeout.json"
-  discover_albums "$gp_dir" "$albums_json"
+  if ! discover_albums "$gp_dir" "$albums_json"; then
+    err "album discovery failed"; return 1
+  fi
   process_albums "$albums_json" "$timeline_base" "$artifacts" "$progress" "$honor_markers" || return 1
 
   # Validation 2: album membership (non-fatal).

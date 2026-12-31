@@ -45,7 +45,7 @@ fix-photo-date.sh --file fixes.tsv [--album-cache DIR] [--local-source DIR]
 |---|---|---|
 | `CLI` | `proton-drive` | Path to the `proton-drive` binary |
 | `LOG_DIR` | `$HOME/gphoto2proton/logs` | Run logs, plus the `fix-work-<ts>/` safety directory |
-| `PROTON_DRIVE_CREDENTIALS_STORE` | `pass` | Secret store for the `proton-drive` CLI session |
+| `PROTON_DRIVE_CREDENTIALS_STORE` | auto | Secret store for the `proton-drive` CLI session: `pass` if it already holds one, else `keychain` (the CLI default) |
 | `TZ` | server's timezone | Override timezone for naive datetimes |
 
 ---

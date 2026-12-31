@@ -22,11 +22,10 @@ The scripts also need `flock` (in `util-linux`, usually preinstalled) and
 
 ## Step 2: Authenticate the proton-drive CLI
 
-The scripts reuse the CLI's session, stored in the `pass` secret store. Log in
-once:
+The scripts reuse the CLI's session. Log in once:
 
 ```bash
-proton-drive auth login        # store: pass (default for the scripts)
+proton-drive auth login
 ```
 
 You can verify the session works with:
@@ -36,8 +35,11 @@ proton-drive album list
 ```
 
 !!! tip
-    The scripts export `PROTON_DRIVE_CREDENTIALS_STORE=pass` automatically. If
-    your session lives in a different store, set the variable yourself — see
+    The CLI stores its session in the OS `keychain` by default. On a headless
+    server without one, use [`pass`](https://www.passwordstore.org/) instead:
+    `PROTON_DRIVE_CREDENTIALS_STORE=pass proton-drive auth login`. The scripts
+    use `pass` if it holds a session, and `keychain` otherwise. To choose
+    explicitly, set the variable when running them — see
     [Environment variables](import.md#environment-variables).
 
 ## Step 3: Copy the scripts to your server

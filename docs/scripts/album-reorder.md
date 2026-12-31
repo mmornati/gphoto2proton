@@ -147,7 +147,7 @@ reorder-albums.sh --file album-order.tsv [--dry-run] [--yes]
 |---|---|---|
 | `CLI` | `proton-drive` | Proton Drive CLI binary. |
 | `LOG_DIR` | `$HOME/gphoto2proton/logs` | Directory for reorder logs and state files. |
-| `PROTON_DRIVE_CREDENTIALS_STORE` | `pass` | Credential store for the CLI. |
+| `PROTON_DRIVE_CREDENTIALS_STORE` | auto | Credential store for the CLI: `pass` if it already holds a session, else `keychain`. |
 
 ## Dependencies
 
